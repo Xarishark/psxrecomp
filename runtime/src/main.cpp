@@ -21291,10 +21291,13 @@ int main(int argc, char** argv) {
                 /* Derive the index so the launcher still preselects the right
                  * row and a later save writes a consistent pair. An unknown
                  * path (the player browsed to something off-roster) leaves the
-                 * default; it is not evidence for any disc. */
+                 * default; it is not evidence for any disc. It still mounts,
+                 * unless this start names the default disc itself (--discN). */
                 const int idx = roster_index_for_disc(game_discs, resolved_disc);
-                if (idx >= 0) {
-                    selected_disc_index = idx + 1;
+                if (idx >= 0) selected_disc_index = idx + 1;
+                if (idx >= 0 ||
+                    PSXRecompV4::disc_roster_given(game_discs, selected_disc_index,
+                                                   cli_numbered_discs)) {
                     const auto sel = resolve_selected_disc(game_discs,
                                                            selected_disc_index,
                                                            resolved_disc,

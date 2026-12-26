@@ -31,6 +31,9 @@ int main() {
     CHECK(disc_roster_selected(named, 2, "old/Game (Disc 2).cue",
                                {"a/Game (Disc 1).cue", ""}) == "old/Game (Disc 2).cue");
     CHECK(disc_roster_selected(named, 2, "old/Game (Disc 2).cue", {"", ""}) == "old/Game (Disc 2).cue");
+    CHECK(disc_roster_given(named, 1, {"a/Game (Disc 1).cue", ""}));
+    CHECK(!disc_roster_given(named, 2, {"a/Game (Disc 1).cue", ""}));
+    CHECK(!disc_roster_given(named, 0, {"a/Game (Disc 1).cue"}) && !disc_roster_given(named, 3, {""}));
     CHECK(disc_roster_index(named, "moved/Game (Disc 1).chd") == 0);
     CHECK(disc_roster_value(duplicate, {"fp1", "fp2"}, "cache/b/disc.bin", "flat") == "fp2");
     CHECK(disc_roster_value(duplicate, {"fp1"}, "cache/b/disc.bin", "flat") == "flat");
