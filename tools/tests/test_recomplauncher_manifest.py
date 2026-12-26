@@ -143,7 +143,7 @@ class ManifestTest(unittest.TestCase):
             'label': 'Your PlayStation BIOS dump (SCPH5552)',
             'help': "This game can't run without the BIOS from a PlayStation. "
                     "Dump it from your own console.",
-            'formats': [{'type': 'file', 'extensions': ['bin']}]})
+            'formats': [{'type': 'file', 'extensions': ['bin', 'rom']}]})
         self.assertEqual(m['prepare']['args'], ['--prepare', '--disc', '{input:game}',
                                                 '--bios', '{input:bios}'])
         self.assertEqual(m['start']['args'], ['--no-launcher', '--disc', '{input:game}'])
@@ -152,6 +152,12 @@ class ManifestTest(unittest.TestCase):
         toml = NEEDS_BIOS.replace('bios_config = "psxrecomp/bios/SCPH5552.toml"\n', '')
         m = rm.build_manifest(self.title(toml), 'X', 'o/x')
         self.assertEqual(m['inputs'][-1]['label'], 'Your PlayStation BIOS dump (SCPH1001)')
+
+    def test_bios_label_with_a_windows_path(self):
+        toml = NEEDS_BIOS.replace('"psxrecomp/bios/SCPH5552.toml"',
+                                  r"'psxrecomp\bios\SCPH5552.toml'")
+        m = rm.build_manifest(self.title(toml), 'X', 'o/x')
+        self.assertEqual(m['inputs'][-1]['label'], 'Your PlayStation BIOS dump (SCPH5552)')
 
     def test_openbios_game_does_not_ask_for_a_bios(self):
         for toml in (NEEDS_BIOS.replace('openbios = false\n', ''),
