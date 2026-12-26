@@ -142,6 +142,12 @@ class ManifestTest(unittest.TestCase):
         m = rm.build_manifest(self.title(toml), 'X', 'o/x')
         self.assertEqual(m['inputs'][-1]['label'], 'Your PlayStation BIOS dump (SCPH1001)')
 
+    def test_bios_label_with_a_windows_path(self):
+        toml = NEEDS_BIOS.replace('"psxrecomp/bios/SCPH5552.toml"',
+                                  r"'psxrecomp\bios\SCPH5552.toml'")
+        m = rm.build_manifest(self.title(toml), 'X', 'o/x')
+        self.assertEqual(m['inputs'][-1]['label'], 'Your PlayStation BIOS dump (SCPH5552)')
+
     def test_openbios_game_does_not_ask_for_a_bios(self):
         for toml in (NEEDS_BIOS.replace('openbios = false\n', ''),
                      NEEDS_BIOS.replace('openbios = false', 'openbios = true')):

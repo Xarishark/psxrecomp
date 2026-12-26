@@ -175,9 +175,8 @@ def _bios_inputs(game_toml):
     """Input "bios" for a game that cannot run on OpenBIOS, else nothing."""
     if game_toml.get('runtime', {}).get('openbios') is not False:
         return []
-    config = game_toml.get('recompiler', {}).get('bios_config') or ''
-    stem = config.rsplit('/', 1)[-1]
-    stem = stem[:-len('.toml')] if stem.endswith('.toml') else ''
+    config = str(game_toml.get('recompiler', {}).get('bios_config') or '').strip()
+    stem = Path(config.replace('\\', '/')).stem  # as psxrecomp_cli.retail_bios_stem
     return [{
         'id': 'bios',
         'label': 'Your PlayStation BIOS dump (%s)' % (stem or DEFAULT_BIOS),
