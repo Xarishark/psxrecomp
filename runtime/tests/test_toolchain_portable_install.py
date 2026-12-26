@@ -29,7 +29,9 @@ includes its source file):
                                      does the project: the override is used.
   not under RecompLauncher           with RECOMPLAUNCHER_DATA set, the override
                                      variables that name a pack outside the
-                                     game's folders are not used.
+                                     game's folders are not used, and
+                                     neither is one that an earlier setup's
+                                     stamp or latest pointer leads to.
 
 Everything runs in the closed environment of toolchain_test_support.py, with
 RETCOMM_TOOLCHAIN_CACHE and RETCOMM_DATA_HOME removed except in the override
@@ -314,6 +316,77 @@ def launcher_case(name: str, run, tmp: Path, stub: Path, check: support.Checks) 
           {"found": found, "stderr": seen.get("stderr", "")[-600:]})
 
 
+def link_folder(link: Path, target: Path) -> None:
+    """A symlink, or on Windows a junction, which needs no rights."""
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if WINDOWS:
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def launcher_leftover_case(name: str, run, tmp: Path, stub: Path, check: support.Checks) -> None:
+    """Under RecompLauncher what an earlier setup without it left in <project>/toolchain,
+    the stamp and the latest pointer, does not lead to a pack outside the game's folders."""
+    def found_by(sandbox: Path, env: dict) -> str:
+        seen = run(sandbox, env)
+        return seen.get("bin") or seen.get("first", "") if "broken" not in seen else str(seen)
+
+    def same(found: str, pack: Path) -> bool:
+        return bool(found) and Path(found).resolve() == (pack / "bin").resolve()
+
+    def leftovers(case: str) -> tuple[Path, Path, dict]:
+        sandbox = tmp / ("%s-leftover-%s" % (name, case))
+        environment(sandbox)
+        project = sandbox / "project"
+        (project / "recompdata").mkdir()
+        (project / "toolchain").mkdir()
+        return sandbox, project, {"RECOMPLAUNCHER_DATA": str(project / "recompdata")}
+
+    def stamp(project: Path, line: str) -> None:
+        (project / "toolchain" / ".psxrecomp-bin").write_text(line + "\n", encoding="utf-8")
+
+    for case, link in (("latest", "toolchain/latest"), ("folder", "toolchain")):
+        sandbox, project, launcher = leftovers(case)
+        outside = make_pack(sandbox / "outside" / TAG, version=TAG, stub=stub)
+        if case == "folder":
+            (project / "toolchain").rmdir()
+        link_folder(project / link, outside)
+        found = found_by(sandbox, {})
+        check(same(found, outside), "%s leftover (control): without RecompLauncher a link %s to a shared pack is used"
+              % (name, link), found)
+        found = found_by(sandbox, launcher)
+        check(not found, "%s leftover: a link %s to a pack outside is not used" % (name, link), found)
+    if name == "CLI":
+        return      # only the host reads the stamp
+
+    sandbox, project, launcher = leftovers("stamp")
+    outside = make_pack(sandbox / "outside" / TAG, version=TAG, stub=stub)
+    near = make_pack(sandbox / "project-old" / TAG, version=TAG, stub=stub)
+    link_folder(project / "linked", outside)
+    for what, line in (("another folder", outside / "bin"),
+                       ("a folder whose name starts like the game's", near / "bin"),
+                       ("a path that climbs out", project / ".." / "outside" / TAG / "bin"),
+                       ("a link in the game's folder", project / "linked" / "bin")):
+        stamp(project, str(line))
+        found = found_by(sandbox, {})
+        check(found, "%s stamp (control): without RecompLauncher %s is used" % (name, what), found)
+        found = found_by(sandbox, launcher)
+        check(not found, "%s stamp: %s is not used" % (name, what), found)
+    # Not a folder the lookup goes through: only the stamp leads to it.
+    inside = make_pack(project / "packs" / TAG, version=TAG, stub=stub)
+    link_folder(sandbox / "game link", project)
+    lines = [("a pack in the game's folder", str(inside / "bin")),
+             ("the same through a link to the game's folder", str(sandbox / "game link" / "packs" / TAG / "bin"))]
+    if WINDOWS:
+        lines.append(("the same in other letter case", str(inside / "bin").swapcase()))
+    for what, line in lines:
+        stamp(project, line)
+        found = found_by(sandbox, launcher)
+        check(same(found, inside), "%s stamp: %s is used" % (name, what), found)
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if "--dry-run" in argv:
@@ -333,6 +406,8 @@ def main() -> int:
         legacy_case("CLI", lambda sb: run_cli("legacy", sb), tmp, stub, check)
         override_case("CLI", lambda sb: run_cli("override", sb, keep_overrides=True), tmp, stub, check)
         launcher_case("CLI", lambda sb, env: run_cli("launcher", sb, extra_env=env), tmp, stub, check)
+        launcher_leftover_case("CLI", lambda sb, env: run_cli("launcher", sb, extra_env=env),
+                               tmp, stub, check)
         if "--cli-only" in argv:
             print("the setup host layer was not asked for (--cli-only)")
         else:
@@ -351,6 +426,8 @@ def main() -> int:
                                   tmp, stub, check)
                     launcher_case("host", lambda sb, env: run_host(probe, curl, ["resolve"], sb, extra_env=env),
                                   tmp, stub, check)
+                    launcher_leftover_case("host", lambda sb, env: run_host(probe, curl, ["resolve"], sb, extra_env=env),
+                                           tmp, stub, check)
     if check.failures:
         print("FAILED: %d check(s)" % check.failures)
         return 1

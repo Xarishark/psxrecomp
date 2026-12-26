@@ -655,9 +655,72 @@ static void toolchain_rejects_clear(void) {
     g_tc_rejected_n = 0;
 }
 
+#if defined(_WIN32)
+/* Where an existing folder really is, links and junctions followed. As a
+ * \Device\ path: every volume has one, not every volume has a drive letter. */
+static DWORD real_dir_path(const char* dir, wchar_t* out, DWORD cap) {
+    DWORD n;
+    HANDLE h = CreateFileA(dir, 0,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    n = GetFinalPathNameByHandleW(h, out, cap, VOLUME_NAME_NT);
+    CloseHandle(h);
+    return n < cap ? n : 0;
+}
+#endif
+
+/* True when the folder `dir` really is `root` or lies in it: both must exist,
+ * and links are followed in both. */
+static int real_dir_is_in(const char* dir, const char* root) {
+#if defined(_WIN32)
+    wchar_t d[2048], r[2048];
+    size_t n = real_dir_path(root, r, 2048);
+    if (!n || !real_dir_path(dir, d, 2048))
+        return 0;
+    while (n && r[n - 1] == L'\\')
+        --n;
+    return _wcsnicmp(d, r, n) == 0 && (d[n] == L'\0' || d[n] == L'\\');
+#else
+    char* d = realpath(dir, NULL);
+    char* r = realpath(root, NULL);
+    int in = 0;
+    if (d && r) {
+        size_t n = strlen(r);
+        while (n && r[n - 1] == '/')
+            --n;
+        in = strncmp(d, r, n) == 0 && (d[n] == '\0' || d[n] == '/');
+    }
+    free(d);
+    free(r);
+    return in;
+#endif
+}
+
+/* Under RecompLauncher only a pack in the game's own folders is used. The
+ * project's stamp, its latest pointer or its toolchain folder can still lead
+ * to a shared pack, left there by a setup that ran without the launcher. */
+#define PSX_LAUNCHER_TOOLCHAIN_SUB "cache/toolchains/cmake-clang-v1"
+static int toolchain_bin_is_outside(const char* bin) {
+    char cache[1400];
+    const char* data = psx_launcher_data();
+    if (!data)
+        return 0;
+    return !real_dir_is_in(bin, data) &&
+           !(g_project_root[0] && real_dir_is_in(bin, g_project_root)) &&
+           !(psx_launcher_data_path(cache, sizeof(cache), PSX_LAUNCHER_TOOLCHAIN_SUB) &&
+             real_dir_is_in(bin, cache));
+}
+
+/* A pack no lookup returns. */
+static int toolchain_bin_is_skipped(const char* bin) {
+    return toolchain_bin_is_rejected(bin) || toolchain_bin_is_outside(bin);
+}
+
 static int toolchain_bin_has_cmake(const char* bin, char* out, size_t cap) {
     char cmake[1200];
-    if (toolchain_bin_is_rejected(bin))
+    if (toolchain_bin_is_skipped(bin))
         return 0;
 #if defined(_WIN32)
     if (join_path(cmake, sizeof(cmake), bin, "cmake.exe") && path_is_file(cmake)) {
@@ -701,7 +764,7 @@ static int resolve_toolchain_bin_under(const char* wrap, char* out, size_t cap) 
             continue;
         if (!join_path(nbin, sizeof(nbin), nested, "bin"))
             continue;
-        if (!toolchain_bin_is_rejected(nbin) &&
+        if (!toolchain_bin_is_skipped(nbin) &&
             join_path(cmake, sizeof(cmake), nbin, "cmake.exe") && path_is_file(cmake)) {
             snprintf(out, cap, "%s", nbin);
             found = 1;
@@ -726,7 +789,7 @@ static int resolve_toolchain_bin_under(const char* wrap, char* out, size_t cap) 
             continue;
         if (!join_path(nbin, sizeof(nbin), nested, "bin"))
             continue;
-        if (!toolchain_bin_is_rejected(nbin) &&
+        if (!toolchain_bin_is_skipped(nbin) &&
             join_path(cmake, sizeof(cmake), nbin, "cmake") && path_is_file(cmake)) {
             snprintf(out, cap, "%s", nbin);
             found = 1;
@@ -762,7 +825,6 @@ static int resolve_toolchain_cache_base(const char* base, char* out, size_t cap)
  * Under RecompLauncher (RECOMPLAUNCHER_DATA set) only the game's own folders:
  * <data>/cache/toolchains/cmake-clang-v1, where a pack is installed, then the
  * project's toolchain folder. No shared cache, no override variable. */
-#define PSX_LAUNCHER_TOOLCHAIN_SUB "cache/toolchains/cmake-clang-v1"
 static int collect_toolchain_cache_bases(char bases[][1400], int max_n) {
     int n = 0;
     if (psx_launcher_data()) {
@@ -4634,6 +4696,8 @@ static void heal_broken_toolchain_pointers(void) {
         }
         if (!join_path(bin, sizeof(bin), root, "bin"))
             continue;
+        if (toolchain_bin_is_outside(bin))
+            continue;   /* no lookup returns it, so it is not started either */
         if (!toolchain_bin_is_rejected(bin)) {
             if (toolchain_bin_is_healthy(bin))
                 continue;

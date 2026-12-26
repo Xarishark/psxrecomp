@@ -717,6 +717,8 @@ def heal_broken_toolchain_pointers(log=None) -> None:
         if not present:
             continue
         root = unwrap_pack_root(latest)
+        if pack_root_looks_usable(root) and pack_is_outside(root):
+            continue        # no lookup returns it, so it is not started either
         if pack_root_looks_usable(root) and toolchain_bin_runs(root / "bin"):
             continue
         if not _is_link(latest) or pack_root_looks_usable(root):
@@ -962,10 +964,35 @@ def pack_satisfies_min(root: Path, min_version: str = "") -> bool:
     return version_satisfies(read_pack_version(root), need)
 
 
+def pack_is_outside(root: Path) -> bool:
+    """Under RecompLauncher: the pack is not really in the game's own folders. The
+    project's ``latest`` pointer or its toolchain folder can still lead to a shared
+    pack, left there by a setup that ran without the launcher. Links are followed."""
+    launcher = launcher_cache_root()
+    if launcher is None:
+        return False
+    pack = os.path.normcase(os.path.realpath(root / "bin"))
+    for own in (os.environ["RECOMPLAUNCHER_DATA"].strip(), launcher, _PROJECT_ROOT):
+        if own is None:
+            continue
+        folder = os.path.normcase(os.path.realpath(own))
+        try:
+            if os.path.commonpath([pack, folder]) == folder:
+                return False
+        except ValueError:      # another drive
+            pass
+    return True
+
+
 def _best_pack_under(base: Path, min_version: str = "") -> Optional[Path]:
     if not base.is_dir():
         return None
-    if pack_root_looks_usable(base) and pack_satisfies_min(base, min_version):
+
+    def fits(root: Path) -> bool:
+        return (pack_root_looks_usable(root) and pack_satisfies_min(root, min_version)
+                and not pack_is_outside(root))
+
+    if fits(base):
         return unwrap_pack_root(base)
     prefer_names = ("latest", "offline")
     candidates: list[Path] = []
@@ -977,11 +1004,11 @@ def _best_pack_under(base: Path, min_version: str = "") -> Optional[Path]:
         for kid in kids:
             if kid.name == name:
                 root = unwrap_pack_root(kid)
-                if pack_root_looks_usable(root) and pack_satisfies_min(root, min_version):
+                if fits(root):
                     return root
     for kid in kids:
         root = unwrap_pack_root(kid)
-        if pack_root_looks_usable(root) and pack_satisfies_min(root, min_version):
+        if fits(root):
             candidates.append(root)
     if not candidates:
         return None
