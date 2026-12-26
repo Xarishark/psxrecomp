@@ -81,14 +81,17 @@ def main() -> int:
         bios = tmp / "my dumps" / "bios.bin"   # not where the host looks by itself
         bios.parent.mkdir()
         bios.write_bytes(BIOS)
+        rom = bios.with_name("dump.rom")
+        rom.write_bytes(BIOS)
 
         # (what, VERSION, retail code generated, --bios given, goes on to build)
         cases = [
-            ("built for this version from this disc", "1.0", True, False, False),
-            ("built with this BIOS, given again", "1.0", True, True, False),
-            ("built on OpenBIOS, no BIOS given", "1.0", False, False, False),
-            ("built on OpenBIOS, a BIOS given now", "1.0", False, True, True),
-            ("no VERSION file", None, True, False, True),
+            ("built for this version from this disc", "1.0", True, None, False),
+            ("built with this BIOS, given again", "1.0", True, bios, False),
+            ("built on OpenBIOS, no BIOS given", "1.0", False, None, False),
+            ("built on OpenBIOS, a BIOS given now", "1.0", False, bios, True),
+            ("built on OpenBIOS, a .rom BIOS given now", "1.0", False, rom, True),
+            ("no VERSION file", None, True, None, True),
         ]
         failures = 0
         for index, (what, version, retail, give_bios, builds) in enumerate(cases):
@@ -113,14 +116,15 @@ def main() -> int:
             env = host_environment(tmp / f"sandbox {index}")
             env.update(PSXRECOMP_PROJECT_ROOT=str(project), RETCOMM_PYTHON=sys.executable,
                        PREPARE_CLI_OUT=str(called))
-            args = ["--prepare", "--disc", str(disc)] + (["--bios", str(bios)] if give_bios else [])
+            args = ["--prepare", "--disc", str(disc)] + (["--bios", str(give_bios)] if give_bios else [])
             run = subprocess.run([str(exe)] + args, capture_output=True, text=True,
                                  encoding="utf-8", errors="replace", env=env, cwd=str(project),
                                  timeout=120)
             cli = called.read_text(encoding="utf-8").splitlines() if called.is_file() else []
+            passed = cli[cli.index("--bios") + 1] if "--bios" in cli else None
             if builds:
                 ok = (cli[:1] == ["generate"] and "Already built" not in run.stdout
-                      and not stamp.exists() and ("--bios" in cli) == give_bios)
+                      and not stamp.exists() and passed == (str(give_bios) if give_bios else None))
             else:
                 ok = run.returncode == 0 and "Already built" in run.stdout and not cli
             print("%s: %s: %s" % ("ok" if ok else "FAIL", what,

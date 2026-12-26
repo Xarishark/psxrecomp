@@ -183,7 +183,7 @@ def _bios_inputs(game_toml):
         'help': "This game can't run without the BIOS from a PlayStation. "
                 "Dump it from your own console.",
         'role': 'other',
-        'formats': [{'type': 'file', 'extensions': ['bin']}],
+        'formats': [{'type': 'file', 'extensions': ['bin', 'rom']}],
     }]
 
 
